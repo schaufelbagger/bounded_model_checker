@@ -48,8 +48,12 @@ static void usage();
 */
 static void parse_args(int argc, char **argv);
 
+std::string not_str(std::string var);
 
 int parse_aiger(char* input_file, std::vector<int> &inputs, std::vector<latch> &latches, int &output, std::vector<and_gate> &and_gates);
 
-
+int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latch> latches);
+int safety_property_formula(std::string& formula, int max_var_index, int k, int output);
+int and_gates_formula(std::string& formula, int max_var_index, int current_k, std::vector<and_gate> and_gates);
+int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches);
 #endif

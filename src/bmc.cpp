@@ -35,6 +35,17 @@ static void usage()
 }
 
 
+std::string not_str(std::string var)
+{
+	if(var.at(0) == '-')
+	{
+		var = var.substr(1);
+	}else
+	{
+		var = "-" + var;
+	}
+	return var;
+}
 
 static void parse_args(int argc, char **argv)
 {
@@ -155,9 +166,127 @@ int parse_aiger(char* input_file, std::vector<int> &inputs, std::vector<latch> &
 	return m;
 }
 
+int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latch> latches)
+{
+	// initialise latches to zero
+	// latch Q is always even
+	// -Q
+	for(auto const& current_latch: latches) {
+		formula.append(not_str(std::to_string(current_latch.q/2)) + " 0\n");
+	}
+	return 0;
+}
+
+int safety_property_formula(std::string& formula, int max_var_index, int k, int output)
+{
+	//e0 v e1 v e2 v...v ek
+	for (int i=0; i <= k; i++)
+	{
+		if (output %2 == 0)
+		{
+			formula.append(std::to_string((output/2) + max_var_index * i) + " " );
+		}else
+		{
+			formula.append("-" + std::to_string(((output-1)/2)+ max_var_index * i) + " " );
+		}
+	}
+	formula.append("0\n");
+	return 0;
+}
+
+int and_gates_formula(std::string& formula, int max_var_index, int current_k, std::vector<and_gate> and_gates)
+{
+
+	for(auto const& current_and_gate: and_gates) {
+		std::string o,i1,i2;
+		o = std::to_string((current_and_gate.o/2) + max_var_index * (current_k));
+		i1 = current_and_gate.i1 % 2 == 0 ? std::to_string((current_and_gate.i1/2) + max_var_index * (current_k)) : not_str(std::to_string(((current_and_gate.i1-1)/2) + max_var_index * (current_k)));
+		i2 = current_and_gate.i2 % 2 == 0 ? std::to_string((current_and_gate.i2/2) + max_var_index * (current_k)) : not_str(std::to_string(((current_and_gate.i2-1)/2) + max_var_index * (current_k)));
+
+		// check for constants
+		// check false
+		// -O
+		if(current_and_gate.i1 == 0 || current_and_gate.i2 == 0)
+		{
+			formula.append(not_str(o) + " 0\n" );
+			continue;
+		}
+		// I1 and I2 are true
+		// O
+		else if(current_and_gate.i1 == 1 && current_and_gate.i2 == 1)
+		{
+			formula.append(o + " 0\n" );
+			continue;
+		}
+		// I1 is true
+		// (¬I2 ∨ O) ∧ (¬O ∨ I2) 		
+		else if(current_and_gate.i1 == 1)
+		{
+			formula.append(not_str(i2) + " " + o + " 0\n" );
+			formula.append(not_str(o) + " " + i2 + " 0\n" );
+			continue;
+		}
+		// I2 is true
+		// (¬I1 ∨ O) ∧ (¬O ∨ I1) 
+		else if(current_and_gate.i2 == 1)
+		{
+			formula.append(not_str(i1) + " " + o + " 0\n" );
+			formula.append(not_str(o) + " " + i1 + " 0\n" );
+			continue;
+		}
+		// simple and gate
+		// O ↔ (I1 ∧ I2)
+		// (¬I1 ∨ ¬I2 ∨ O) ∧ (¬O ∨ I1) ∧ (¬O ∨ I2) 
+		else
+		{
+			formula.append(not_str(i1) + " " + not_str(i2) + " " + o + " 0\n" );
+			formula.append(not_str(o) + " " + i1 + " 0\n" );
+			formula.append(not_str(o) + " " + i2 + " 0\n" );
+		}
+	}
+}
+
+int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches)
+{
+	if (current_k == 0)
+	{
+		return 0;
+	}
+
+	for(auto const& current_latch: latches) {
+		std::string q,q_prime;
+		q = std::to_string((current_latch.q/2) + max_var_index * (current_k));
+		q_prime = current_latch.q_prime % 2 == 0 ? std::to_string((current_latch.q_prime/2) + max_var_index * (current_k-1)) : not_str(std::to_string(((current_latch.q_prime-1)/2) + max_var_index * (current_k-1)));
+
+		// check for constants
+		// Q' false
+		// -Q
+		if(current_latch.q_prime == 0)
+		{
+			formula.append(not_str(q) + " 0\n" );
+			continue;
+		}
+		// Q' true
+		// Q
+		else if(current_latch.q_prime == 1 )
+		{
+			formula.append(q + " 0\n" );
+			continue;
+		}
+		// Q ↔ Q'
+		// (¬Q' ∨ Q) ∧ (¬Q ∨ Q')
+		else
+		{
+			formula.append(not_str(q_prime) + " " + q + " 0\n" );
+			formula.append(not_str(q) + " " + q_prime + " 0\n" );
+		}
+	}
+	return 0;
+}
+
 int main( int argc, char* argv[] )
 {
-	int i=0;
+	int current_k = 0;
 
 	int max_var_index;
 	std::vector<int> inputs;
@@ -165,13 +294,44 @@ int main( int argc, char* argv[] )
 	int output;
 	std::vector<and_gate> and_gates;
 
+	std::string formula_str;
+	std::string init_formula_str;
+	std::string and_formula_str;
+	std::string latch_formula_str;
+
 	std::chrono::time_point<std::chrono::high_resolution_clock> starttime, endtime;
 	starttime = std::chrono::high_resolution_clock::now(); 
     parse_args(argc, argv);
 
 	max_var_index = parse_aiger(preferences.input_file, inputs, latches, output, and_gates);
 
-	
+	init_formula(init_formula_str, inputs, latches);
+
+	for (current_k = 0; current_k <= preferences.k; current_k++)
+	{
+		int current_variables = (max_var_index) * (current_k+1);
+
+		formula_str.append(init_formula_str);
+
+		// append and gates for each k iteration
+		and_gates_formula(and_formula_str, max_var_index, current_k, and_gates);
+		formula_str.append(and_formula_str);
+
+		// append latches for each k iteration
+		// equals the transition
+		latch_formula(latch_formula_str, max_var_index, current_k, latches);
+		formula_str.append(latch_formula_str);
+
+		safety_property_formula( formula_str, max_var_index,  current_k,  output);
+
+		printf("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
+		formula_str.clear();
+	}
+
+
+
+
+	//std::system("./minisat/minisat");
 
 	endtime = std::chrono::high_resolution_clock::now(); 
     

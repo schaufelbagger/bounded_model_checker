@@ -13,6 +13,8 @@ obj/
 tests/
 # ignore libaries
 src/lib/
+# ignore minisat
+minisat/
 #ignore temporary files
 *.lock
 #ignore vs code files
