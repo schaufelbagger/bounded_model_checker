@@ -27,7 +27,9 @@ CCFLAGS     = -Wall -std=c++17
 CCFLAGS    += $(DEFINES:%=-D%) $(INCLUDES:%=-I%) 
 LDFLAGS     = -std=c++17
 
-all: $(OBJ_DIR) $(FILENAME)
+.PHONY: all minisat clean
+
+all: $(OBJ_DIR) $(FILENAME) minisat
 
 $(FILENAME): $(OBJECTS)
 	$(CCLD) $(LDFLAGS) -o $@ $(OBJECTS) $(LIBS:%=-f%)
@@ -37,6 +39,9 @@ $(OBJ_DIR)/%.o : $(SRC_DIR)/%.cpp
 
 $(OBJ_DIR):
 	mkdir -p $(dir $(OBJECTS))
+
+minisat:
+	 $(MAKE) -C minisat
 
 test: 
 	bash tests/test.sh

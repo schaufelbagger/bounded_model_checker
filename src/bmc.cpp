@@ -7,7 +7,7 @@ static struct settings preferences;
 
 //char const *log_format = "%s;%s;%d;%d;%.20Lf;%.20Lf;%.20Lf\n";
 
-const char  * short_opt = "hk:pi:o:";
+const char  * short_opt = "hk:pi:j:o:";
 
 static struct option long_opt[] =
 	{
@@ -15,7 +15,8 @@ static struct option long_opt[] =
 		{"steps", optional_argument, NULL, 'k'},
 		{"interpolant", no_argument , NULL, 'p'},
 		{"input-file", required_argument , NULL, 'i'},
-		{"output-file", optional_argument , NULL, 'o'},
+		{"minisat-input-file", optional_argument , NULL, 'j'},
+		{"minisat-output-file", optional_argument , NULL, 'o'},
 		{NULL, 0,  NULL, 0  }
 	};
 
@@ -29,11 +30,24 @@ static void usage()
 	printf("--steps \t\t-k \t Number of steps\n");
 	printf("--interpolant \t\t-p \t if the interpolant should be calculated\n");
 	printf("--input-file \t\t-i \t file to be checked\n");
-	printf("--output-file \t\t-o \t file where the loggings shall be stored\n");
+	printf("--minisat-input-file \t\t-j \t file where the DIMACS shall be stored\n");
+	printf("--minisat-output-file \t\t-o \t file where the minisat output shall be stored\n");
+
 
 	exit(EXIT_FAILURE);
 }
 
+void found_solution(bool ok)
+{
+	if(ok)
+	{
+		printf("OK");
+		exit(EXIT_SUCCESS);
+	}else{
+		printf("FAIL");
+		exit(EXIT_SUCCESS);
+	}
+}
 
 std::string not_str(std::string var)
 {
@@ -62,6 +76,8 @@ static void parse_args(int argc, char **argv)
 	// asume default values
 	preferences.k = 0;
 	preferences.interpolant = false;
+	preferences.minisat_input_file = "./minisat_input.txt";
+	preferences.minisat_output_file = "./minisat_output.txt";
 
 	while((c = getopt_long(argc, argv, short_opt, long_opt, NULL)) != -1)
 	{
@@ -85,8 +101,11 @@ static void parse_args(int argc, char **argv)
 			case 'i':
 				preferences.input_file = optarg;
 				break;
+			case 'j':
+				preferences.minisat_input_file = optarg;
+				break;
             case 'o':
-				preferences.output_file = optarg;
+				preferences.minisat_output_file = optarg;
 				break;
 			case ':':
 			case '?':
@@ -102,7 +121,7 @@ static void parse_args(int argc, char **argv)
 	};
 }
 
-int parse_aiger(char* input_file, std::vector<int> &inputs, std::vector<latch> &latches, int &output, std::vector<and_gate> &and_gates)
+int parse_aiger(std::string input_file, std::vector<int> &inputs, std::vector<latch> &latches, int &output, std::vector<and_gate> &and_gates)
 {
 	std::ifstream infile(input_file);
 	std::string line;
@@ -172,7 +191,10 @@ int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latc
 	// latch Q is always even
 	// -Q
 	for(auto const& current_latch: latches) {
-		formula.append(not_str(std::to_string(current_latch.q/2)) + " 0\n");
+		if(current_latch.q != 0)
+		{
+			formula.append(not_str(std::to_string(current_latch.q/2)) + " 0\n");
+		}
 	}
 	return 0;
 }
@@ -206,14 +228,14 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 		// check for constants
 		// check false
 		// -O
-		if(current_and_gate.i1 == 0 || current_and_gate.i2 == 0)
+		if(current_and_gate.i1 == 0 || current_and_gate.i2 == 0 || current_and_gate.o == 0)
 		{
 			formula.append(not_str(o) + " 0\n" );
 			continue;
 		}
 		// I1 and I2 are true
 		// O
-		else if(current_and_gate.i1 == 1 && current_and_gate.i2 == 1)
+		else if((current_and_gate.i1 == 1 && current_and_gate.i2 == 1) || (current_and_gate.o == 1))
 		{
 			formula.append(o + " 0\n" );
 			continue;
@@ -244,6 +266,7 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 			formula.append(not_str(o) + " " + i2 + " 0\n" );
 		}
 	}
+	return 0;
 }
 
 int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches)
@@ -284,6 +307,49 @@ int latch_formula(std::string& formula, int max_var_index, int current_k, std::v
 	return 0;
 }
 
+std::string get_minisat(std::string formula_str)
+{
+		std::ofstream minisat_input;
+		std::ifstream minisat_output;
+		std::string minisat_cmd_response = "";
+
+		std::string cmd = ("./minisat/minisat " + std::string(preferences.minisat_input_file) + " -r " + std::string(preferences.minisat_output_file) );
+		FILE* pipe;
+		char buffer[128];
+		std::string result = "";
+
+		std::stringstream streambuffer;
+
+		printf("formula:\n%s", formula_str.c_str());
+		//printf("command: %s\n", cmd.c_str());
+
+		// write to minisat input file
+		minisat_input.open(preferences.minisat_input_file, std::ofstream::out | std::ofstream::trunc);
+		minisat_input << formula_str;
+		minisat_input.close();
+		
+		// run minisat and get it's command line output
+		pipe = popen(cmd.c_str(), "r");
+		if (!pipe) throw std::runtime_error("popen() failed!");
+		try {
+			while (fgets(buffer, sizeof buffer, pipe) != NULL) {
+				minisat_cmd_response += buffer;
+			}
+		} catch (...) {
+			pclose(pipe);
+			throw;
+		}
+		pclose(pipe);
+		//printf("minisat said: %s\n", minisat_cmd_response.c_str());
+		
+		// read minisat output file
+		minisat_output.open(preferences.minisat_output_file, std::ofstream::in);
+
+		streambuffer << minisat_output.rdbuf();
+
+		return streambuffer.str();
+}
+
 int main( int argc, char* argv[] )
 {
 	int current_k = 0;
@@ -293,6 +359,8 @@ int main( int argc, char* argv[] )
 	std::vector<latch> latches;
 	int output;
 	std::vector<and_gate> and_gates;
+
+	std::string minisat_response;
 
 	std::string formula_str;
 	std::string init_formula_str;
@@ -304,6 +372,15 @@ int main( int argc, char* argv[] )
     parse_args(argc, argv);
 
 	max_var_index = parse_aiger(preferences.input_file, inputs, latches, output, and_gates);
+
+	// check if output is constant
+	if(output == 1)
+	{
+		found_solution(false);
+	}else if(output == 0)
+	{
+		found_solution(true);
+	}
 
 	init_formula(init_formula_str, inputs, latches);
 
@@ -324,19 +401,26 @@ int main( int argc, char* argv[] )
 
 		safety_property_formula( formula_str, max_var_index,  current_k,  output);
 
-		printf("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
+		//printf("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
+		
+		minisat_response = get_minisat(formula_str);
+
+		printf("minisat response: %s", minisat_response.c_str());
+
 		formula_str.clear();
+
+
 	}
 
 
 
 
-	//std::system("./minisat/minisat");
+	//std::system( ("echo " + formula_str + " | ./minisat/minisat -r" + std::string(preferences.minisat_output_file)).c_str() );
 
 	endtime = std::chrono::high_resolution_clock::now(); 
     
 
-	printf("output: %d\n", output);
+	//printf("output: %d\n", output);
 
 	auto duration = std::chrono::duration_cast<std::chrono::seconds>(endtime - starttime); 
     printf("BMC took %li seconds\n", duration.count());

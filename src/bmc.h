@@ -17,8 +17,9 @@ struct settings
 {
 	int k;
 	bool interpolant;
-	char* input_file;
-	char* output_file;
+	std::string input_file;
+	std::string minisat_input_file;
+	std::string minisat_output_file;
 
 };
 
@@ -49,11 +50,15 @@ static void usage();
 static void parse_args(int argc, char **argv);
 
 std::string not_str(std::string var);
+void found_solution(bool ok);
 
-int parse_aiger(char* input_file, std::vector<int> &inputs, std::vector<latch> &latches, int &output, std::vector<and_gate> &and_gates);
+int parse_aiger(std::string input_file, std::vector<int> &inputs, std::vector<latch> &latches, int &output, std::vector<and_gate> &and_gates);
 
 int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latch> latches);
 int safety_property_formula(std::string& formula, int max_var_index, int k, int output);
 int and_gates_formula(std::string& formula, int max_var_index, int current_k, std::vector<and_gate> and_gates);
 int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches);
+
+std::string get_minisat(std::string formula_str);
+
 #endif
