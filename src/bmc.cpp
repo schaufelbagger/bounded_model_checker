@@ -22,6 +22,12 @@ static struct option long_opt[] =
 
 //=== Funktions ===
 
+//#define ENDEBUG
+#ifdef ENDEBUG
+#define DEBUG(...) do { fprintf(stderr, __VA_ARGS__); } while(0)
+#else
+#define DEBUG(...)
+#endif
 
 static void usage()
 {
@@ -41,10 +47,10 @@ void found_solution(bool ok)
 {
 	if(ok)
 	{
-		printf("OK");
+		printf("OK\n");
 		exit(EXIT_SUCCESS);
 	}else{
-		printf("FAIL");
+		printf("FAIL\n");
 		exit(EXIT_SUCCESS);
 	}
 }
@@ -135,7 +141,7 @@ int parse_aiger(std::string input_file, std::vector<int> &inputs, std::vector<la
 	iss.seekg(3,iss.beg);
 
 	if (!(iss >> m >> i >> l >> o >> a )) { fprintf(stderr, "%s: aiger file format error at header\n", progname);	exit(EXIT_FAILURE); }
-	printf("m: %d, i: %d, l: %d, o: %d, a: %d\n" ,m,i,l,o,a);
+	DEBUG("m: %d, i: %d, l: %d, o: %d, a: %d\n" ,m,i,l,o,a);
 
 	//reserve space for vectors
 	inputs.reserve(i);
@@ -320,7 +326,7 @@ std::string get_minisat(std::string formula_str)
 
 		std::stringstream streambuffer;
 
-		printf("formula:\n%s", formula_str.c_str());
+		//DEBUG("formula:\n%s", formula_str.c_str());
 		//printf("command: %s\n", cmd.c_str());
 
 		// write to minisat input file
@@ -350,6 +356,29 @@ std::string get_minisat(std::string formula_str)
 		return streambuffer.str();
 }
 
+bool check_minisat_result(std::string result)
+{
+	bool is_sat;
+
+	// check if string says SAT or UNSAT
+	//DEBUG("check was :%s\n", result.substr(0,5).c_str() );
+	if(result.substr(0,3) == "SAT")
+	{
+		is_sat = true;
+	}
+	else if(result.substr(0,5) == "UNSAT")
+	{
+		is_sat = false;
+	}else
+	{
+		fprintf(stderr, "minisat reply was bad");
+		exit(EXIT_FAILURE);
+	}
+
+
+	return is_sat;
+}
+
 int main( int argc, char* argv[] )
 {
 	int current_k = 0;
@@ -360,7 +389,7 @@ int main( int argc, char* argv[] )
 	int output;
 	std::vector<and_gate> and_gates;
 
-	std::string minisat_response;
+	std::string minisat_result;
 
 	std::string formula_str;
 	std::string init_formula_str;
@@ -387,6 +416,7 @@ int main( int argc, char* argv[] )
 	for (current_k = 0; current_k <= preferences.k; current_k++)
 	{
 		int current_variables = (max_var_index) * (current_k+1);
+		bool is_sat;
 
 		formula_str.append(init_formula_str);
 
@@ -401,19 +431,21 @@ int main( int argc, char* argv[] )
 
 		safety_property_formula( formula_str, max_var_index,  current_k,  output);
 
-		//printf("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
+		DEBUG("checking at k=%d\n", current_k);
+		//DEBUG("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
 		
-		minisat_response = get_minisat(formula_str);
+		minisat_result = get_minisat(formula_str);
+		is_sat = check_minisat_result(minisat_result);
 
-		printf("minisat response: %s", minisat_response.c_str());
+		DEBUG("minisat result: %s", minisat_result.c_str());
+
+		if(is_sat)
+		{
+			found_solution(false);
+		}
 
 		formula_str.clear();
-
-
 	}
-
-
-
 
 	//std::system( ("echo " + formula_str + " | ./minisat/minisat -r" + std::string(preferences.minisat_output_file)).c_str() );
 
@@ -423,7 +455,7 @@ int main( int argc, char* argv[] )
 	//printf("output: %d\n", output);
 
 	auto duration = std::chrono::duration_cast<std::chrono::seconds>(endtime - starttime); 
-    printf("BMC took %li seconds\n", duration.count());
+    DEBUG("BMC took %li seconds\n", duration.count());
 
-
+	found_solution(true);
 }

@@ -60,5 +60,6 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches);
 
 std::string get_minisat(std::string formula_str);
+bool check_minisat_result(std::string result);
 
 #endif

@@ -23,7 +23,7 @@ LIBS 		=
 DEFINES		= 
 
 CCLD        = g++
-CCFLAGS     = -Wall -std=c++17
+CCFLAGS     = -Wall -std=c++17 $(DEBUG)
 CCFLAGS    += $(DEFINES:%=-D%) $(INCLUDES:%=-I%) 
 LDFLAGS     = -std=c++17
 
@@ -45,6 +45,9 @@ minisat:
 
 test: 
 	bash tests/test.sh
+
+debug: DEBUG = -DENDEBUG
+debug: all
 
 clean:
 	rm -f $(FILENAME)
