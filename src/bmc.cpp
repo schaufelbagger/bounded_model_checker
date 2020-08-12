@@ -1,5 +1,8 @@
 #include <bmc.h>
 
+#define BEGIN_MINISAT_PROOF_DELIMITER "Checking proof..."
+#define END_MINISAT_PROOF_DELIMITER "Final clause: <empty>"
+
 //=== Global Variables ===
 static const char* progname = "bmc"; /* default name */
 
@@ -313,13 +316,19 @@ int latch_formula(std::string& formula, int max_var_index, int current_k, std::v
 	return 0;
 }
 
-std::string get_minisat(std::string formula_str)
+std::string get_minisat(std::string formula_str, std::string& minisat_cmd_response)
 {
 		std::ofstream minisat_input;
 		std::ifstream minisat_output;
-		std::string minisat_cmd_response = "";
-
-		std::string cmd = ("./minisat/minisat " + std::string(preferences.minisat_input_file) + " -r " + std::string(preferences.minisat_output_file) );
+		minisat_cmd_response = "";
+		std::string cmd;
+		if(preferences.interpolant)
+		{
+			cmd = ("./minisat/minisat " + std::string(preferences.minisat_input_file) + " -r " + std::string(preferences.minisat_output_file) + " -c" );
+		}else{
+			cmd = ("./minisat/minisat " + std::string(preferences.minisat_input_file) + " -r " + std::string(preferences.minisat_output_file) );
+		}
+		
 		FILE* pipe;
 		char buffer[128];
 		std::string result = "";
@@ -379,6 +388,18 @@ bool check_minisat_result(std::string result)
 	return is_sat;
 }
 
+int parse_minisat_proof_tree(std::string& minisat_cmd_response)
+{
+	unsigned proof_begin = minisat_cmd_response.find(BEGIN_MINISAT_PROOF_DELIMITER);
+	unsigned end_pos_of_proof_begin = proof_begin + sizeof(BEGIN_MINISAT_PROOF_DELIMITER);
+	unsigned proof_end = minisat_cmd_response.find(END_MINISAT_PROOF_DELIMITER);
+	std::string proof_tree = minisat_cmd_response.substr (end_pos_of_proof_begin,proof_end-end_pos_of_proof_begin-1);
+	printf("%s\n", proof_tree.c_str());
+
+	
+	return 0;
+}
+
 int main( int argc, char* argv[] )
 {
 	int current_k = 0;
@@ -390,6 +411,7 @@ int main( int argc, char* argv[] )
 	std::vector<and_gate> and_gates;
 
 	std::string minisat_result;
+	std::string minisat_cmd_response;
 
 	std::string formula_str;
 	std::string init_formula_str;
@@ -411,12 +433,22 @@ int main( int argc, char* argv[] )
 		found_solution(true);
 	}
 
+	if(preferences.interpolant)
+	{
+		// check with interpolat calculation
+		preferences.k = 1;//latches.size();	// set k to the maximum diameter 
+	}
+	// check up to k steps
 	init_formula(init_formula_str, inputs, latches);
 
-	for (current_k = 0; current_k <= preferences.k; current_k++)
+	current_k = 0;
+	while (current_k <= preferences.k)
 	{
 		int current_variables = (max_var_index) * (current_k+1);
 		bool is_sat;
+
+		// clear previous formula
+		formula_str.clear();
 
 		formula_str.append(init_formula_str);
 
@@ -434,7 +466,7 @@ int main( int argc, char* argv[] )
 		DEBUG("checking at k=%d\n", current_k);
 		//DEBUG("formula with %d variables at k=%d:\n%s", current_variables, current_k, formula_str.c_str());
 		
-		minisat_result = get_minisat(formula_str);
+		minisat_result = get_minisat(formula_str,minisat_cmd_response);
 		is_sat = check_minisat_result(minisat_result);
 
 		DEBUG("minisat result: %s", minisat_result.c_str());
@@ -444,8 +476,26 @@ int main( int argc, char* argv[] )
 			found_solution(false);
 		}
 
-		formula_str.clear();
+		if(preferences.interpolant)
+		{
+			if(current_k <= 0)
+			{
+				current_k ++;
+				continue;
+			}
+
+			parse_minisat_proof_tree(minisat_cmd_response);
+			//exit(EXIT_FAILURE);
+			
+			preferences.k = preferences.k + 1;
+			printf("k: %d\n\n",  preferences.k);
+		}
+
+		current_k ++;
 	}
+	
+
+	
 
 	//std::system( ("echo " + formula_str + " | ./minisat/minisat -r" + std::string(preferences.minisat_output_file)).c_str() );
 
