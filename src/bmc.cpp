@@ -70,6 +70,9 @@ std::string not_str(std::string var)
 	return var;
 }
 
+bool aiger_dimacs_comperator ( const aiger_dimacs_pair& l, const aiger_dimacs_pair& r)
+   { return l.first < r.first; }
+
 static void parse_args(int argc, char **argv)
 {
     int c;
@@ -196,6 +199,7 @@ int parse_aiger(std::string input_file, std::vector<int> &inputs, std::vector<la
 
 int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latch> latches)
 {
+	int clauses = 0;
 	// initialise latches to zero
 	// latch Q is always even
 	// -Q
@@ -203,9 +207,10 @@ int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latc
 		if(current_latch.q != 0)
 		{
 			formula.append(not_str(std::to_string(current_latch.q/2)) + " 0\n");
+			clauses ++;
 		}
 	}
-	return 0;
+	return clauses;
 }
 
 int safety_property_formula(std::string& formula, int max_var_index, int k, int output)
@@ -227,7 +232,7 @@ int safety_property_formula(std::string& formula, int max_var_index, int k, int 
 
 int and_gates_formula(std::string& formula, int max_var_index, int current_k, std::vector<and_gate> and_gates)
 {
-
+	int clauses = 0;
 	for(auto const& current_and_gate: and_gates) {
 		std::string o,i1,i2;
 		o = std::to_string((current_and_gate.o/2) + max_var_index * (current_k));
@@ -240,6 +245,7 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 		if(current_and_gate.i1 == 0 || current_and_gate.i2 == 0 || current_and_gate.o == 0)
 		{
 			formula.append(not_str(o) + " 0\n" );
+			clauses = clauses + 1;
 			continue;
 		}
 		// I1 and I2 are true
@@ -247,22 +253,38 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 		else if((current_and_gate.i1 == 1 && current_and_gate.i2 == 1) || (current_and_gate.o == 1))
 		{
 			formula.append(o + " 0\n" );
+			clauses = clauses + 1;
 			continue;
 		}
 		// I1 is true
 		// (¬I2 ∨ O) ∧ (¬O ∨ I2) 		
 		else if(current_and_gate.i1 == 1)
 		{
-			formula.append(not_str(i2) + " " + o + " 0\n" );
-			formula.append(not_str(o) + " " + i2 + " 0\n" );
+			if(current_and_gate.o < current_and_gate.i2)
+			{
+				formula.append(o + " " + not_str(i2) + " 0\n" );
+				formula.append(not_str(o) + " " + i2 + " 0\n" );
+			}else{
+				formula.append(not_str(i2) + " " + o + " 0\n" );
+				formula.append(i2 + " " + not_str(o) + " 0\n" );
+			}
+			
+			clauses = clauses + 2;
 			continue;
 		}
 		// I2 is true
 		// (¬I1 ∨ O) ∧ (¬O ∨ I1) 
 		else if(current_and_gate.i2 == 1)
 		{
-			formula.append(not_str(i1) + " " + o + " 0\n" );
-			formula.append(not_str(o) + " " + i1 + " 0\n" );
+			if(current_and_gate.o < current_and_gate.i1)
+			{
+				formula.append(o + " " + not_str(i1) + " 0\n" );
+				formula.append(not_str(o) + " " + i1 + " 0\n" );
+			}else{
+				formula.append(not_str(i1) + " " + o + " 0\n" );
+				formula.append(i1 + " " + not_str(o) + " 0\n" );
+			}
+			clauses = clauses + 2;
 			continue;
 		}
 		// simple and gate
@@ -270,16 +292,20 @@ int and_gates_formula(std::string& formula, int max_var_index, int current_k, st
 		// (¬I1 ∨ ¬I2 ∨ O) ∧ (¬O ∨ I1) ∧ (¬O ∨ I2) 
 		else
 		{
-			formula.append(not_str(i1) + " " + not_str(i2) + " " + o + " 0\n" );
-			formula.append(not_str(o) + " " + i1 + " 0\n" );
-			formula.append(not_str(o) + " " + i2 + " 0\n" );
+			std::vector<aiger_dimacs_pair> to_sort = {std::make_pair(current_and_gate.o,o), std::make_pair(current_and_gate.i1,not_str(i1)), std::make_pair(current_and_gate.i2,not_str(i2))};
+			std::sort (to_sort.begin(), to_sort.end(), aiger_dimacs_comperator);
+			formula.append(to_sort[0].second + " " + to_sort[1].second + " " + to_sort[2].second + " 0\n" );
+			current_and_gate.o < current_and_gate.i1 ? formula.append(not_str(o) + " " + i1 + " 0\n" ) : formula.append(i1 + " " + not_str(o) + " 0\n" );
+			current_and_gate.o < current_and_gate.i2 ? formula.append(not_str(o) + " " + i2 + " 0\n" ) : formula.append(i2 + " " + not_str(o) + " 0\n" );
+			clauses = clauses + 3;
 		}
 	}
-	return 0;
+	return clauses;
 }
 
 int latch_formula(std::string& formula, int max_var_index, int current_k, std::vector<latch> latches)
 {
+	int clauses = 0;
 	if (current_k == 0)
 	{
 		return 0;
@@ -296,6 +322,7 @@ int latch_formula(std::string& formula, int max_var_index, int current_k, std::v
 		if(current_latch.q_prime == 0)
 		{
 			formula.append(not_str(q) + " 0\n" );
+			clauses = clauses + 1;
 			continue;
 		}
 		// Q' true
@@ -303,17 +330,27 @@ int latch_formula(std::string& formula, int max_var_index, int current_k, std::v
 		else if(current_latch.q_prime == 1 )
 		{
 			formula.append(q + " 0\n" );
+			clauses = clauses + 1;
 			continue;
 		}
 		// Q ↔ Q'
 		// (¬Q' ∨ Q) ∧ (¬Q ∨ Q')
 		else
 		{
-			formula.append(not_str(q_prime) + " " + q + " 0\n" );
-			formula.append(not_str(q) + " " + q_prime + " 0\n" );
+			if ((current_latch.q/2) + max_var_index * (current_k) < (current_latch.q_prime/2) + max_var_index * (current_k-1))
+			{
+				formula.append(q + " " + not_str(q_prime) + " 0\n" );
+				formula.append(not_str(q) + " " + q_prime + " 0\n" );
+			}else
+			{
+				formula.append(not_str(q_prime) + " " + q + " 0\n" );
+				formula.append(q_prime + " " + not_str(q) + " 0\n" );
+			}
+			
+			clauses = clauses + 2;
 		}
 	}
-	return 0;
+	return clauses;
 }
 
 std::string get_minisat(std::string formula_str, std::string& minisat_cmd_response)
@@ -388,16 +425,321 @@ bool check_minisat_result(std::string result)
 	return is_sat;
 }
 
-int parse_minisat_proof_tree(std::string& minisat_cmd_response)
+std::string get_minisat_proof_tree(std::string& minisat_cmd_response)
 {
 	unsigned proof_begin = minisat_cmd_response.find(BEGIN_MINISAT_PROOF_DELIMITER);
 	unsigned end_pos_of_proof_begin = proof_begin + sizeof(BEGIN_MINISAT_PROOF_DELIMITER);
 	unsigned proof_end = minisat_cmd_response.find(END_MINISAT_PROOF_DELIMITER);
 	std::string proof_tree = minisat_cmd_response.substr (end_pos_of_proof_begin,proof_end-end_pos_of_proof_begin-1);
-	printf("%s\n", proof_tree.c_str());
+	//printf("%s\n", proof_tree.c_str());
+	
+	return proof_tree;
+}
+
+int split_string_at_line(int linenum, std::string str_in, std::string& str_1, std::string& str_2)
+{
+	std::size_t found = -1;
+	for(int i=0; i<linenum; i++)
+	{
+		found = str_in.find("\n", found+1);
+  		if (found == std::string::npos)
+		{
+			fprintf(stderr, "string was too big to find delimiter");
+			exit(EXIT_FAILURE);
+		}
+	}
+	str_1 = str_in.substr(0, found);
+	str_2 = str_in.substr(found+1);
+
+	return 0;
+}
+
+bool var_in_formula(std::string var, std::string f)
+{
+	// remove not if there is any
+	if(var.at(0) == '-')
+	{
+		var = var.substr(1);
+	}
+	var.append(" ");
+	f.insert(0,"\n");
+	std::size_t var_linebreak = f.find(std::string(var).insert(0,"\n"));
+	std::size_t var_space = f.find(std::string(var).insert(0," "));
+	std::size_t var_negative = f.find(std::string(var).insert(0,"-"));
+
+
+	if(var_negative != std::string::npos || var_space != std::string::npos || var_linebreak != std::string::npos )
+	{
+		return true;
+	}else{
+		return false;
+	}
+}
+
+int append_if_in_formula(std::string var, std::string f, std::string& label)
+{
+	if (var_in_formula(var, f))
+	{
+		if(label == "")
+		{
+			label.append(var);
+		}else{
+			label.append(" " + var);
+		}
+	}
+	return 0;
+}
+
+int add_clause_to_each_conjunct(std::string& conjuncts, std::string clause)
+{
+	std::size_t found = 0;
+	std::size_t last_found = -1 - 1 * clause.length();
+	while(true)
+	{
+		found = conjuncts.find("\n", last_found + clause.length() +1);
+		if (found == std::string::npos)
+		{
+			//std::string conjunct = conjuncts.substr(last_found );
+			conjuncts.append(" " + clause);
+			break;
+		}
+		//std::string conjunct(conjuncts.begin() + last_found, conjuncts.begin() + found);
+		//printf( "%s, ", conjunct.c_str() );
+
+		conjuncts.insert(found, " " + clause);
+		
+		last_found = found + 1;
+	}
+
+	return 0;
+}
+
+std::string disjunct_clauses(std::string left, std::string right)
+{
+	std::size_t found = 0;
+	std::size_t last_found = 0;
+
+	if(left == TRUE_STR || right == TRUE_STR)
+	{
+		return TRUE_STR;
+	}
+	if(left == FALSE_STR)
+	{
+		return right;
+	}
+	if(right == FALSE_STR)
+	{
+		return left;
+	}
 
 	
-	return 0;
+	while(true)
+	{
+		found = right.find("\n", last_found);
+		if (found == std::string::npos)
+		{
+			std::string clause = right.substr(last_found );
+			add_clause_to_each_conjunct(left, clause);
+			break;
+		}
+		std::string clause(right.begin() + last_found, right.begin() + found);
+		//printf( "%s, ", clause.c_str() );
+
+		add_clause_to_each_conjunct(left, clause);
+
+		last_found = found +1;
+	}
+
+	return left;
+}
+
+
+std::string conjunct_clauses(std::string left, std::string right)
+{
+
+	if(left == FALSE_STR || right == FALSE_STR)
+	{
+		return FALSE_STR;
+	}
+	if(left == TRUE_STR)
+	{
+		return right;
+	}
+	if(right == TRUE_STR)
+	{
+		return left;
+	}
+
+	return left.append("\n").append(right);
+
+}
+
+// labeling algorithm
+std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tree)
+{
+	std::string interpolant;
+	std::vector<std::string> labels;
+
+
+    std::istringstream stream(proof_tree);
+    std::string line;
+
+	std::size_t label_number;
+
+    while (std::getline(stream, line)) {
+		
+		std::size_t semicolon_pos;
+		std::size_t second_space_pos;
+		std::string node;
+
+		semicolon_pos = line.find(":");
+  		if (semicolon_pos == std::string::npos)
+		{
+			fprintf(stderr, "did not find : in line of proof tree");
+			exit(EXIT_FAILURE);
+		}
+		label_number = std::stoi(line.substr(0, semicolon_pos));
+
+
+		second_space_pos = line.find(" ", semicolon_pos+2);
+		if (second_space_pos == std::string::npos)
+		{
+			fprintf(stderr, "did not find second space in line of proof tree");
+			exit(EXIT_FAILURE);
+		}
+		node = line.substr(second_space_pos+1);
+
+		DEBUG("line: %s\n", line.c_str());
+		//printf("node: %s\n", node.c_str());
+
+		if (std::string(line.begin() + semicolon_pos + 2 , line.begin() + second_space_pos ) == "ROOT")
+		{
+			if ( std::string(f1).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
+				// drop variables not in f2
+				std::string label = "";
+				std::size_t found = 0;
+				std::size_t last_found = 0;
+				while(true)
+				{
+					found = node.find(" ", last_found);
+					if (found == std::string::npos)
+					{
+						std::string var = node.substr(last_found );
+						//printf( "%s\n", var.c_str() );
+						append_if_in_formula(var, f2, label);
+						break;
+					}
+					std::string var(node.begin() + last_found, node.begin() + found);
+					//printf( "%s, ", var.c_str() );
+
+					append_if_in_formula(var, f2, label);
+
+					last_found = found +1;
+				}
+				if(labels.size() <= label_number) labels.resize(label_number);
+				// if all variables were dropped, set the label to false
+				if(label == "")
+				{
+					label = FALSE_STR;
+				}
+				//printf("label: %s\n", label.c_str());
+				labels.insert(labels.begin() + label_number, label);
+				//std::cout << "found!" << '\n';
+			}else if(std::string(f2).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
+				// add true to formula
+				if(labels.size() <= label_number) labels.resize(label_number);
+				labels.insert(labels.begin() + label_number, TRUE_STR);
+				// TODO uncomment continue
+				//continue;
+			}else{
+				fprintf(stderr, "did not find node of proof tree in formula\n");
+				fprintf(stderr, "%s\n", std::string(node).append(" 0").insert(0,"\n").c_str() );
+				exit(EXIT_FAILURE);
+			}
+			
+
+		} else if(std::string(line.begin() + semicolon_pos + 2 , line.begin() + second_space_pos ) == "CHAIN")
+		{
+			std::string label = "";
+			std::size_t found = 0;
+			std::size_t last_found = 0;
+			std::string left_label;
+			std::string right_label;
+			//std::string resolvent_var;
+			int left_label_index;
+			int right_label_index;
+
+			// find first left label
+			found = node.find(" ", 0);
+			if (found == std::string::npos)
+			{
+				fprintf(stderr, "did not find first space in a CHAIN node of proof tree\n");
+				exit(EXIT_FAILURE);
+			}
+			left_label_index = std::stoi(std::string (node.begin(), node.begin() + found));
+			left_label = labels[left_label_index];
+			last_found = found + 1;
+			DEBUG("left label: %s\n", left_label.c_str());
+			while(true)
+			{
+				if(node.at(found+1) == '=')
+				{
+					break;
+				}
+				found = node.find(" ", last_found);
+				if (found == std::string::npos)
+				{
+					fprintf(stderr, "did not find correct character in a CHAIN node of proof tree\n");
+					exit(EXIT_FAILURE);
+				}
+				std::string resolvent_var(node.begin() + last_found + 1, node.begin() + found - 1);
+				DEBUG( "resolvent var: %s\n", resolvent_var.c_str() );
+				last_found = found +1;
+
+				found = node.find(" ", last_found);
+				if (found == std::string::npos)
+				{
+					fprintf(stderr, "did not find correct character in a CHAIN node of proof tree\n");
+					exit(EXIT_FAILURE);
+				}
+				right_label_index = std::stoi(std::string(node.begin() + last_found, node.begin() + found));
+				right_label = labels[right_label_index];
+				DEBUG( "right label: %s\n", right_label.c_str() );
+				last_found = found +1;
+
+				// do something with left and right label & resolvant
+				if(!var_in_formula(resolvent_var, f2))
+				{
+					// chain If resolvent is in not in f2, p(c) = p(c1) or p(c2)
+					left_label = disjunct_clauses(left_label, right_label);
+					DEBUG("disjunct res: %s\n", left_label.c_str());
+				}else{
+					// else p(c) = p(c1) ^ p(c2).
+					left_label = conjunct_clauses(left_label, right_label);
+					DEBUG("conjunct res: %s\n", left_label.c_str());
+				}
+
+			}
+			if(labels.size() <= label_number) labels.resize(label_number);
+			labels.insert(labels.begin() + label_number, left_label);
+
+			//printf("node in CHAIN: %s\n", node.c_str());
+		}else{
+			fprintf(stderr, "wrong proof tree node received");
+			exit(EXIT_FAILURE);
+		}
+						
+    }
+	//printf("tree: \n %s\n", proof_tree.c_str());
+
+	//parse proof tree
+	// root is in f1 -> drop variables not in f2
+
+	// root is in f2 -> true
+
+	
+	
+	return labels[label_number];
 }
 
 int main( int argc, char* argv[] )
@@ -415,8 +757,20 @@ int main( int argc, char* argv[] )
 
 	std::string formula_str;
 	std::string init_formula_str;
-	std::string and_formula_str;
-	std::string latch_formula_str;
+	std::string transition_formula_str;
+	//std::string and_formula_str;
+	//std::string latch_formula_str;
+
+	//part 2
+	std::string proof_tree;
+	std::string f1;
+	std::string f2;
+	std::vector<int> clauses_by_k;
+	int init_clauses = 0;
+	int and_clauses = 0;
+	int latch_clauses = 0;
+	int interpolant_k;
+	std::string interpolant_str;
 
 	std::chrono::time_point<std::chrono::high_resolution_clock> starttime, endtime;
 	starttime = std::chrono::high_resolution_clock::now(); 
@@ -436,10 +790,10 @@ int main( int argc, char* argv[] )
 	if(preferences.interpolant)
 	{
 		// check with interpolat calculation
-		preferences.k = 1;//latches.size();	// set k to the maximum diameter 
+		preferences.k = 2;//latches.size();	// set k to the maximum diameter 
 	}
 	// check up to k steps
-	init_formula(init_formula_str, inputs, latches);
+	init_clauses = init_formula(init_formula_str, inputs, latches);
 
 	current_k = 0;
 	while (current_k <= preferences.k)
@@ -453,13 +807,14 @@ int main( int argc, char* argv[] )
 		formula_str.append(init_formula_str);
 
 		// append and gates for each k iteration
-		and_gates_formula(and_formula_str, max_var_index, current_k, and_gates);
-		formula_str.append(and_formula_str);
+		and_clauses = and_clauses + and_gates_formula(transition_formula_str, max_var_index, current_k, and_gates);
+		//formula_str.append(and_formula_str);
 
 		// append latches for each k iteration
 		// equals the transition
-		latch_formula(latch_formula_str, max_var_index, current_k, latches);
-		formula_str.append(latch_formula_str);
+		latch_clauses = latch_clauses + latch_formula(transition_formula_str, max_var_index, current_k, latches);
+		//formula_str.append(latch_formula_str);
+		formula_str.append(transition_formula_str);
 
 		safety_property_formula( formula_str, max_var_index,  current_k,  output);
 
@@ -475,21 +830,49 @@ int main( int argc, char* argv[] )
 		{
 			found_solution(false);
 		}
+		clauses_by_k.push_back(init_clauses + and_clauses + latch_clauses);
+		//printf("clauses at k=%d is %d\n", current_k, clauses_by_k[current_k]);
+
 
 		if(preferences.interpolant)
 		{
-			if(current_k <= 0)
+			if(current_k < preferences.k)
 			{
 				current_k ++;
 				continue;
 			}
 
-			parse_minisat_proof_tree(minisat_cmd_response);
+			proof_tree = get_minisat_proof_tree(minisat_cmd_response);
+
+			interpolant_k = 1;
+			while(interpolant_k < preferences.k)
+			{
+				printf("clauses: %d\n", clauses_by_k[interpolant_k]);
+				split_string_at_line(clauses_by_k[interpolant_k], formula_str, f1, f2);
+				//printf("f1: %s\n\n", f1.c_str());
+				//printf("f2: %s\n", f2.c_str());
+
+				interpolant_str = calc_interpolant(f1, f2, proof_tree);
+				printf("interpolant: %s\n", interpolant_str.c_str());
+
+				
+				// R' = interpolant, maybe with var substitution to zero state variables (divided by k)
+
+				// if new_interpolant(R') => R
+				// found_solution(true);
+
+				// R = R v R'
+				// if R ^ T ^ F == SAT  =>  break; i.e. k++
+
+				interpolant_k++;
+			}
+			
 			//exit(EXIT_FAILURE);
 			
 			preferences.k = preferences.k + 1;
-			printf("k: %d\n\n",  preferences.k);
+			printf("k: %d\n\n",  current_k);
 		}
+
 
 		current_k ++;
 	}

@@ -11,8 +11,13 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <algorithm>    // std::sort
 
 //=== Type Definitions ===
+
+#define TRUE_STR "1 -1"
+#define FALSE_STR "1\n-1"
+
 struct settings
 {
 	int k;
@@ -35,6 +40,8 @@ struct and_gate
   int i1;
   int i2;
 };
+
+typedef std::pair<int,std::string> aiger_dimacs_pair;
 
 //=== Prototypes ===
 /**
@@ -61,5 +68,8 @@ int latch_formula(std::string& formula, int max_var_index, int current_k, std::v
 
 std::string get_minisat(std::string formula_str);
 bool check_minisat_result(std::string result, std::string& minisat_cmd_response);
+
+//part 2
+std::string get_minisat_proof_tree(std::string& minisat_cmd_response);
 
 #endif
