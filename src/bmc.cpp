@@ -216,7 +216,7 @@ int init_formula(std::string& formula, std::vector<int> inputs, std::vector<latc
 int safety_property_formula(std::string& formula, int max_var_index, int k, int output)
 {
 	//e0 v e1 v e2 v...v ek
-	for (int i=0; i <= k; i++)
+	for (int i=k; i <= k; i++)
 	{
 		if (output %2 == 0)
 		{
@@ -444,7 +444,8 @@ int split_string_at_line(int linenum, std::string str_in, std::string& str_1, st
 		found = str_in.find("\n", found+1);
   		if (found == std::string::npos)
 		{
-			fprintf(stderr, "string was too big to find delimiter");
+			fprintf(stderr, "string was too big to find delimiter\n");
+			printf("f: %s\n", str_in.c_str());
 			exit(EXIT_FAILURE);
 		}
 	}
@@ -769,6 +770,7 @@ int main( int argc, char* argv[] )
 	int init_clauses = 0;
 	int and_clauses = 0;
 	int latch_clauses = 0;
+	int transition_clauses = 0;
 	int interpolant_k;
 	std::string interpolant_str;
 
@@ -794,6 +796,8 @@ int main( int argc, char* argv[] )
 	}
 	// check up to k steps
 	init_clauses = init_formula(init_formula_str, inputs, latches);
+	and_clauses = and_gates_formula(init_formula_str, max_var_index, 0, and_gates);
+	init_clauses = init_clauses + and_clauses;
 
 	current_k = 0;
 	while (current_k <= preferences.k)
@@ -807,12 +811,18 @@ int main( int argc, char* argv[] )
 		formula_str.append(init_formula_str);
 
 		// append and gates for each k iteration
-		and_clauses = and_clauses + and_gates_formula(transition_formula_str, max_var_index, current_k, and_gates);
+		if(current_k > 0)
+		{
+			and_clauses = and_gates_formula(transition_formula_str, max_var_index, current_k, and_gates);
+			transition_clauses = transition_clauses + and_clauses;
+		}
+		
 		//formula_str.append(and_formula_str);
 
 		// append latches for each k iteration
 		// equals the transition
-		latch_clauses = latch_clauses + latch_formula(transition_formula_str, max_var_index, current_k, latches);
+		latch_clauses = latch_formula(transition_formula_str, max_var_index, current_k, latches);
+		transition_clauses = transition_clauses + latch_clauses;
 		//formula_str.append(latch_formula_str);
 		formula_str.append(transition_formula_str);
 
@@ -830,7 +840,7 @@ int main( int argc, char* argv[] )
 		{
 			found_solution(false);
 		}
-		clauses_by_k.push_back(init_clauses + and_clauses + latch_clauses);
+		clauses_by_k.push_back(init_clauses + transition_clauses);
 		//printf("clauses at k=%d is %d\n", current_k, clauses_by_k[current_k]);
 
 
@@ -841,36 +851,57 @@ int main( int argc, char* argv[] )
 				current_k ++;
 				continue;
 			}
+			std::string R = init_formula_str;
+			R = std::regex_replace( R, std::regex(" 0"), "" );
+			R.erase (R.end()-1, R.end());		//remove last \n
+			//boost::replace_all(R, " 0\n", "\n");
 
 			proof_tree = get_minisat_proof_tree(minisat_cmd_response);
 
 			interpolant_k = 1;
-			while(interpolant_k < preferences.k)
+			//while(interpolant_k < preferences.k)
+			while(true)
 			{
-				printf("clauses: %d\n", clauses_by_k[interpolant_k]);
-				split_string_at_line(clauses_by_k[interpolant_k], formula_str, f1, f2);
+				printf("clauses: %d\n", clauses_by_k[1]);
+				split_string_at_line(clauses_by_k[1], formula_str, f1, f2);
 				//printf("f1: %s\n\n", f1.c_str());
 				//printf("f2: %s\n", f2.c_str());
 
 				interpolant_str = calc_interpolant(f1, f2, proof_tree);
 				printf("interpolant: %s\n", interpolant_str.c_str());
+				printf("R: %s\n", R.c_str());
 
-				
+
+				//TODO
+				//state_substitution();
 				// R' = interpolant, maybe with var substitution to zero state variables (divided by k)
 
 				// if new_interpolant(R') => R
 				// found_solution(true);
 
 				// R = R v R'
+				R = disjunct_clauses(R, interpolant_str);
 				// if R ^ T ^ F == SAT  =>  break; i.e. k++
+				formula_str.clear();
+				formula_str.append(std::regex_replace( R, std::regex("\n"), " 0\n" ).append(" 0\n"));
+				formula_str.append(transition_formula_str);
+				safety_property_formula( formula_str, max_var_index,  current_k,  output);
+				minisat_result = get_minisat(formula_str,minisat_cmd_response);
+				is_sat = check_minisat_result(minisat_result);
+				if(is_sat)
+				{
+					break;
+				}
+				proof_tree = get_minisat_proof_tree(minisat_cmd_response);
 
-				interpolant_k++;
+				//interpolant_k++;
 			}
 			
 			//exit(EXIT_FAILURE);
 			
 			preferences.k = preferences.k + 1;
 			printf("k: %d\n\n",  current_k);
+			printf("init c: %d\n", init_clauses);
 		}
 
 
