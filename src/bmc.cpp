@@ -71,7 +71,14 @@ std::string not_str(std::string var)
 }
 
 bool aiger_dimacs_comperator ( const aiger_dimacs_pair& l, const aiger_dimacs_pair& r)
-   { return l.first < r.first; }
+{ 
+	return l.first < r.first; 
+}
+bool internal_comperator ( const literal& l, const literal& r)
+{ 
+	return l.l < r.l; 
+}
+   
 
 static void parse_args(int argc, char **argv)
 {
@@ -576,6 +583,11 @@ std::string conjunct_clauses(std::string left, std::string right)
 }
 
 // labeling algorithm
+// parse proof tree
+// root is in f1 -> drop variables not in f2
+// root is in f2 -> true
+// chain If resolvent is in not in f2, p(c) = p(c1) or p(c2)
+// else p(c) = p(c1) ^ p(c2).
 std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tree)
 {
 	std::string interpolant;
@@ -615,6 +627,7 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 
 		if (std::string(line.begin() + semicolon_pos + 2 , line.begin() + second_space_pos ) == "ROOT")
 		{
+			// root is in f1 -> drop variables not in f2
 			if ( std::string(f1).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
 				// drop variables not in f2
 				std::string label = "";
@@ -646,6 +659,7 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 				//printf("label: %s\n", label.c_str());
 				labels.insert(labels.begin() + label_number, label);
 				//std::cout << "found!" << '\n';
+			// root is in f2 -> true
 			}else if(std::string(f2).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
 				// add true to formula
 				if(labels.size() <= label_number) labels.resize(label_number);
@@ -732,15 +746,159 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 						
     }
 	//printf("tree: \n %s\n", proof_tree.c_str());
-
-	//parse proof tree
-	// root is in f1 -> drop variables not in f2
-
-	// root is in f2 -> true
-
-	
 	
 	return labels[label_number];
+}
+
+int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& internal)
+{
+	std::string label = "";
+	std::size_t found = 0;
+	std::size_t last_found = 0;
+	int current_clause_index = 0;
+	std::vector<literal> current_clause;
+	
+	str = std::regex_replace( str, std::regex(" \n"), "\n" );
+	str = std::regex_replace( str, std::regex("\n"), " \n" );
+	
+	while(true)
+	{
+		struct literal current_literal;
+		std::string var;
+		bool last = false;
+		bool add_to_clause = true;
+
+		found = str.find(" ", last_found);
+		if (found == std::string::npos)
+		{
+			var = str.substr(last_found );
+			//printf( "%s\n", var.c_str() );
+			last = true;
+		}else
+		{
+			std::string temp(str.begin() + last_found, str.begin() + found);
+			var = temp;
+		}
+		
+		//printf( "%s, ", var.c_str() );
+
+		if(var.at(0) == '\n')
+		{
+			var = var.substr(1);
+			internal.push_back(current_clause);
+			current_clause_index++;
+			current_clause.clear();
+		}
+		
+		
+		if(var.at(0) == '-')
+		{
+			var = var.substr(1);
+			current_literal.neg = true;
+		}else{
+			current_literal.neg = false;
+		}
+		
+		current_literal.l = std::stoi(var);
+
+		//printf("var: %s\n", var.c_str());
+		//current_literal.neg ? printf( "-%d, ", current_literal.l ) : printf( "%d, ", current_literal.l );
+		for (auto &lit_in_clause : current_clause)
+		{  
+			if(current_literal.l == lit_in_clause.l && current_literal.neg == lit_in_clause.neg)
+			{
+				add_to_clause = false;
+			}
+		}
+		if(add_to_clause)
+		{
+			current_clause.push_back(current_literal);
+		}
+		
+
+		if(last)
+		{
+			internal.push_back(current_clause);
+			break;
+		}
+		
+
+		last_found = found +1;
+	}
+	
+	return 0;
+}
+
+void print_internal(std::vector<std::vector<literal>>& internal)
+{
+	for (auto &current_clause : internal)
+	{  
+		for (auto &current_literal : current_clause)
+		{  
+			current_literal.neg ? printf( "-%d ", current_literal.l ) : printf( "%d ", current_literal.l );
+		}
+		printf("\n");
+	}
+}
+
+std::string internal_to_dimacs(std::vector<std::vector<literal>>& internal)
+{
+	std::string dimacs = "";
+	for (auto &current_clause : internal)
+	{
+		std::sort (current_clause.begin(), current_clause.end(), internal_comperator);
+		for (auto &current_literal : current_clause)
+		{
+			current_literal.neg ? dimacs.append( "-" + std::to_string(current_literal.l) + " " ) : dimacs.append( std::to_string(current_literal.l) + " " );
+		}
+		dimacs.pop_back();
+		dimacs.append(" 0\n");
+	}
+	//dimacs.pop_back();
+	return dimacs;
+}
+
+int state_substitution(int max_var_index, std::vector<std::vector<literal>>& internal)
+{
+	for (auto &current_clause : internal)
+	{  
+		for (auto &current_literal : current_clause)
+		{  
+			if(current_literal.l > max_var_index)
+			{
+				current_literal.l = current_literal.l - max_var_index;
+			}
+		}
+	}
+	return 0;
+}
+
+std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right)
+{
+
+	for (auto &current_clause_right : right)
+	{  
+		for (auto &current_literal_right : current_clause_right)
+		{  
+			for (auto &current_clause_left : left)
+			{
+				bool not_already_in_clause = true;
+				for (auto &current_literal_left : current_clause_left)
+				{
+					if(current_literal_left.l == current_literal_right.l && current_literal_left.neg == current_literal_right.neg)
+					{
+						not_already_in_clause = false;
+					}
+				}
+				if(not_already_in_clause)
+				{
+					current_clause_left.push_back(current_literal_right);
+				}
+				
+			}
+		}
+	}
+	return left;
 }
 
 int main( int argc, char* argv[] )
@@ -771,7 +929,7 @@ int main( int argc, char* argv[] )
 	int and_clauses = 0;
 	int latch_clauses = 0;
 	int transition_clauses = 0;
-	int interpolant_k;
+	//int interpolant_k;
 	std::string interpolant_str;
 
 	std::chrono::time_point<std::chrono::high_resolution_clock> starttime, endtime;
@@ -802,7 +960,7 @@ int main( int argc, char* argv[] )
 	current_k = 0;
 	while (current_k <= preferences.k)
 	{
-		int current_variables = (max_var_index) * (current_k+1);
+		//int current_variables = (max_var_index) * (current_k+1);
 		bool is_sat;
 
 		// clear previous formula
@@ -851,14 +1009,18 @@ int main( int argc, char* argv[] )
 				current_k ++;
 				continue;
 			}
-			std::string R = init_formula_str;
-			R = std::regex_replace( R, std::regex(" 0"), "" );
-			R.erase (R.end()-1, R.end());		//remove last \n
+			std::string r_str = init_formula_str;
+			std::vector<std::vector<literal>> r_internal;
+			std::vector<std::vector<literal>> interpolant_internal;
+			r_str = std::regex_replace( r_str, std::regex(" 0"), "" );
+			r_str.erase (r_str.end()-1, r_str.end());		//remove last \n
 			//boost::replace_all(R, " 0\n", "\n");
+			formula_str_to_struct(r_str, r_internal);
+			
 
 			proof_tree = get_minisat_proof_tree(minisat_cmd_response);
 
-			interpolant_k = 1;
+			//interpolant_k = 1;
 			//while(interpolant_k < preferences.k)
 			while(true)
 			{
@@ -868,22 +1030,28 @@ int main( int argc, char* argv[] )
 				//printf("f2: %s\n", f2.c_str());
 
 				interpolant_str = calc_interpolant(f1, f2, proof_tree);
-				printf("interpolant: %s\n", interpolant_str.c_str());
-				printf("R: %s\n", R.c_str());
+				//printf("interpolant: %s\n", interpolant_str.c_str());
+				//printf("R: %s\n", r_str.c_str());
 
-
+				
+				formula_str_to_struct(interpolant_str, interpolant_internal);
+				
+				// R' = interpolant, with var substitution from one state to zero state variables
+				state_substitution(max_var_index, interpolant_internal);
+				//print_internal(interpolant_internal);
+				
+				
 				//TODO
-				//state_substitution();
-				// R' = interpolant, maybe with var substitution to zero state variables (divided by k)
-
 				// if new_interpolant(R') => R
 				// found_solution(true);
 
 				// R = R v R'
-				R = disjunct_clauses(R, interpolant_str);
+				r_internal = disjunct_internal(r_internal, interpolant_internal);
+				printf("dimacs: %s\n", internal_to_dimacs(r_internal).c_str());
+				//r_str = disjunct_clauses(r_str, interpolant_str);
 				// if R ^ T ^ F == SAT  =>  break; i.e. k++
 				formula_str.clear();
-				formula_str.append(std::regex_replace( R, std::regex("\n"), " 0\n" ).append(" 0\n"));
+				formula_str.append(internal_to_dimacs(r_internal));
 				formula_str.append(transition_formula_str);
 				safety_property_formula( formula_str, max_var_index,  current_k,  output);
 				minisat_result = get_minisat(formula_str,minisat_cmd_response);

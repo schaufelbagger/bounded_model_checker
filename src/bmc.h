@@ -43,6 +43,12 @@ struct and_gate
   int i2;
 };
 
+struct literal
+{
+  int l;
+  bool neg;
+};
+
 typedef std::pair<int,std::string> aiger_dimacs_pair;
 
 //=== Prototypes ===
@@ -73,5 +79,7 @@ bool check_minisat_result(std::string result, std::string& minisat_cmd_response)
 
 //part 2
 std::string get_minisat_proof_tree(std::string& minisat_cmd_response);
+
+void print_internal(std::vector<std::vector<literal>>& internal);
 
 #endif
