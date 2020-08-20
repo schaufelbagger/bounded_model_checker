@@ -46,6 +46,8 @@ static void usage()
 	exit(EXIT_FAILURE);
 }
 
+literal make_literal(int l, bool neg) {literal p = {l, neg}; return p;}
+
 void found_solution(bool ok)
 {
 	if(ok)
@@ -831,6 +833,7 @@ int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& in
 
 void print_internal(std::vector<std::vector<literal>>& internal)
 {
+	printf("internal: ");
 	for (auto &current_clause : internal)
 	{  
 		for (auto &current_literal : current_clause)
@@ -899,6 +902,131 @@ std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<lite
 		}
 	}
 	return left;
+}
+
+std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right)
+{
+	for (auto &current_clause_right : right)
+	{
+		left.push_back(current_clause_right);
+	}
+	return left;
+}
+
+std::vector<std::vector<literal>> negate_internal(std::vector<std::vector<literal>> internal)
+{
+	std::vector<std::vector<literal>> negated_internal;
+	int largest_literal = 0;
+	int new_literal_index;
+	std::vector<int> or_literals;
+	// negate every literal
+	for (auto &current_clause : internal)
+	{  
+		for (auto &current_literal : current_clause)
+		{
+			current_literal.neg = !current_literal.neg;
+			if(current_literal.l > largest_literal)
+			{
+				largest_literal = current_literal.l;
+			}
+		}
+	}
+	// formula is now in dnf, i.e. and and or clauses are swapped
+	// therefore convert to cnf
+	// Tseytin Transformation
+	new_literal_index = largest_literal+1;
+	for (auto &current_clause : internal)
+	{  
+		// equivalence for single literal
+		for(std::vector<literal>::size_type i = 0; i < current_clause.size(); i++)
+		{
+			std::vector<literal> new_clause;
+			struct literal current_literal = current_clause[i];
+			//struct literal new_literal = current_clause[i];
+			
+			//add new_literal <-> old_literal
+			new_clause.push_back(make_literal(new_literal_index, true));
+			new_clause.push_back(make_literal(current_literal.l, current_literal.neg));
+			negated_internal.push_back(new_clause);
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, false));
+			new_clause.push_back(make_literal(current_literal.l, !current_literal.neg));
+			negated_internal.push_back(new_clause);
+
+			//add and clauses
+			// 3 <-> 2 and 1
+			if(i >= 1)
+			{
+				new_literal_index++;
+				new_clause.clear();
+				new_clause.push_back(make_literal(new_literal_index, true));
+				new_clause.push_back(make_literal(new_literal_index-1, false));
+				negated_internal.push_back(new_clause);
+				new_clause.clear();
+				new_clause.push_back(make_literal(new_literal_index, true));
+				new_clause.push_back(make_literal(new_literal_index-2, false));
+				negated_internal.push_back(new_clause);
+				new_clause.clear();
+				new_clause.push_back(make_literal(new_literal_index, false));
+				new_clause.push_back(make_literal(new_literal_index-1, true));
+				new_clause.push_back(make_literal(new_literal_index-2, true));
+				negated_internal.push_back(new_clause);
+			}
+
+			// if last literal in clause
+			if(i == current_clause.size()-1)
+			{
+				or_literals.push_back(new_literal_index);
+			}
+			new_literal_index++;
+		}
+	}
+	// add or clauses
+	// 3 <-> 2 or 1
+	for(std::vector<literal>::size_type i = 0; i < or_literals.size(); i++)
+	{
+		std::vector<literal> new_clause;
+		if(i==0)
+		{
+			continue;
+		}else if(i==1)
+		{
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, false));
+			new_clause.push_back(make_literal(or_literals[0], true));
+			negated_internal.push_back(new_clause);
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, false));
+			new_clause.push_back(make_literal(or_literals[1], true));
+			negated_internal.push_back(new_clause);
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, true));
+			new_clause.push_back(make_literal(or_literals[0], false));
+			new_clause.push_back(make_literal(or_literals[1], false));
+			negated_internal.push_back(new_clause);
+		}else
+		{
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, false));
+			new_clause.push_back(make_literal(new_literal_index-1, true));
+			negated_internal.push_back(new_clause);
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, false));
+			new_clause.push_back(make_literal(or_literals[i], true));
+			negated_internal.push_back(new_clause);
+			new_clause.clear();
+			new_clause.push_back(make_literal(new_literal_index, true));
+			new_clause.push_back(make_literal(new_literal_index-1, false));
+			new_clause.push_back(make_literal(or_literals[i], false));
+			negated_internal.push_back(new_clause);
+		}
+		new_literal_index++;
+	}
+	std::vector<literal> new_clause;
+	new_clause.push_back(make_literal(new_literal_index-1, false));
+	negated_internal.push_back(new_clause);
+
+	return negated_internal;
 }
 
 int main( int argc, char* argv[] )
@@ -1012,6 +1140,7 @@ int main( int argc, char* argv[] )
 			std::string r_str = init_formula_str;
 			std::vector<std::vector<literal>> r_internal;
 			std::vector<std::vector<literal>> interpolant_internal;
+			int current_one_step_clauses = clauses_by_k[1];
 			r_str = std::regex_replace( r_str, std::regex(" 0"), "" );
 			r_str.erase (r_str.end()-1, r_str.end());		//remove last \n
 			//boost::replace_all(R, " 0\n", "\n");
@@ -1024,8 +1153,8 @@ int main( int argc, char* argv[] )
 			//while(interpolant_k < preferences.k)
 			while(true)
 			{
-				printf("clauses: %d\n", clauses_by_k[1]);
-				split_string_at_line(clauses_by_k[1], formula_str, f1, f2);
+				printf("clauses: %d\n", current_one_step_clauses);
+				split_string_at_line(current_one_step_clauses, formula_str, f1, f2);
 				//printf("f1: %s\n\n", f1.c_str());
 				//printf("f2: %s\n", f2.c_str());
 
@@ -1041,13 +1170,32 @@ int main( int argc, char* argv[] )
 				//print_internal(interpolant_internal);
 				
 				
-				//TODO
-				// if new_interpolant(R') => R
-				// found_solution(true);
+				
+				// if new_interpolant(R') => R 
+				// aka (R' ∧ ¬R ) is UNSAT
+				std::string void_cmd_response;
+				std::vector<std::vector<literal>> convergence_check_internal(r_internal);
+				//TODO DO THIS function
+				convergence_check_internal = negate_internal(convergence_check_internal);
+				convergence_check_internal = conjunct_internal(convergence_check_internal, interpolant_internal);
+				printf("interpolant: "); print_internal(interpolant_internal);
+				//printf("r: "); print_internal(r_internal);
+				//printf("r clauses: %d, init: %d, step1: %d\n", r_internal.size(), clauses_by_k[0], clauses_by_k[1]);
+				//printf("convergence_check: "); print_internal(convergence_check_internal);
+				//exit(-1);
+
+				minisat_result = get_minisat(internal_to_dimacs(convergence_check_internal),void_cmd_response);
+				is_sat = check_minisat_result(minisat_result);
+				if(!is_sat)
+				{
+					//TODO uncomment
+					found_solution(true);
+				}
+				
 
 				// R = R v R'
 				r_internal = disjunct_internal(r_internal, interpolant_internal);
-				printf("dimacs: %s\n", internal_to_dimacs(r_internal).c_str());
+				//printf("dimacs: %s\n", internal_to_dimacs(r_internal).c_str());
 				//r_str = disjunct_clauses(r_str, interpolant_str);
 				// if R ^ T ^ F == SAT  =>  break; i.e. k++
 				formula_str.clear();
@@ -1060,6 +1208,7 @@ int main( int argc, char* argv[] )
 				{
 					break;
 				}
+				current_one_step_clauses = clauses_by_k[1] - clauses_by_k[0] + r_internal.size();
 				proof_tree = get_minisat_proof_tree(minisat_cmd_response);
 
 				//interpolant_k++;
