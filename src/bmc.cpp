@@ -76,11 +76,15 @@ bool aiger_dimacs_comperator ( const aiger_dimacs_pair& l, const aiger_dimacs_pa
 { 
 	return l.first < r.first; 
 }
-bool internal_comperator ( const literal& l, const literal& r)
+bool internal_clause_comperator ( const literal& l, const literal& r)
 { 
 	return l.l < r.l; 
 }
-   
+
+bool internal_comperator(const std::vector<literal>& l, const std::vector<literal>& r)
+{
+	return l.size() < r.size();
+}
 
 static void parse_args(int argc, char **argv)
 {
@@ -472,6 +476,7 @@ bool var_in_formula(std::string var, std::string f)
 		var = var.substr(1);
 	}
 	var.append(" ");
+	f.append(" ");
 	f.insert(0,"\n");
 	std::size_t var_linebreak = f.find(std::string(var).insert(0,"\n"));
 	std::size_t var_space = f.find(std::string(var).insert(0," "));
@@ -506,7 +511,7 @@ int add_clause_to_each_conjunct(std::string& conjuncts, std::string clause)
 	std::size_t last_found = -1 - 1 * clause.length();
 	while(true)
 	{
-		found = conjuncts.find("\n", last_found + clause.length() +1);
+		found = conjuncts.find("\n", last_found + clause.length() +1 );
 		if (found == std::string::npos)
 		{
 			//std::string conjunct = conjuncts.substr(last_found );
@@ -590,10 +595,9 @@ std::string conjunct_clauses(std::string left, std::string right)
 // root is in f2 -> true
 // chain If resolvent is in not in f2, p(c) = p(c1) or p(c2)
 // else p(c) = p(c1) ^ p(c2).
-std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tree)
+std::vector<std::vector<literal>> calc_interpolant(std::string f1,std::string f2,std::string proof_tree)
 {
-	std::string interpolant;
-	std::vector<std::string> labels;
+	std::vector<std::vector<std::vector<literal>>> labels;
 
 
     std::istringstream stream(proof_tree);
@@ -624,17 +628,19 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 		}
 		node = line.substr(second_space_pos+1);
 
-		DEBUG("line: %s\n", line.c_str());
-		//printf("node: %s\n", node.c_str());
+		//printf("line: %s\n", line.c_str());
+		DEBUG("node: %s\n", node.c_str());
 
 		if (std::string(line.begin() + semicolon_pos + 2 , line.begin() + second_space_pos ) == "ROOT")
 		{
 			// root is in f1 -> drop variables not in f2
 			if ( std::string(f1).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
 				// drop variables not in f2
-				std::string label = "";
+				std::string label_str = "";
+				std::vector<std::vector<literal>> label_internal;
 				std::size_t found = 0;
 				std::size_t last_found = 0;
+				
 				while(true)
 				{
 					found = node.find(" ", last_found);
@@ -642,46 +648,49 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 					{
 						std::string var = node.substr(last_found );
 						//printf( "%s\n", var.c_str() );
-						append_if_in_formula(var, f2, label);
+						append_if_in_formula(var, f2, label_str);
 						break;
 					}
 					std::string var(node.begin() + last_found, node.begin() + found);
 					//printf( "%s, ", var.c_str() );
 
-					append_if_in_formula(var, f2, label);
+					append_if_in_formula(var, f2, label_str);
 
 					last_found = found +1;
 				}
 				if(labels.size() <= label_number) labels.resize(label_number);
 				// if all variables were dropped, set the label to false
-				if(label == "")
+				if(label_str == "")
 				{
-					label = FALSE_STR;
+					label_str = FALSE_STR;
 				}
 				//printf("label: %s\n", label.c_str());
-				labels.insert(labels.begin() + label_number, label);
+				formula_str_to_struct(label_str, label_internal);
+				labels.insert(labels.begin() + label_number, label_internal);
 				//std::cout << "found!" << '\n';
 			// root is in f2 -> true
-			}else if(std::string(f2).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
+			}else{ //if(std::string(f2).insert(0,"\n").find(std::string(node).append(" 0").insert(0,"\n")) != std::string::npos) {
 				// add true to formula
+				std::vector<std::vector<literal>> label_internal;
 				if(labels.size() <= label_number) labels.resize(label_number);
-				labels.insert(labels.begin() + label_number, TRUE_STR);
+				formula_str_to_struct(TRUE_STR, label_internal);
+				labels.insert(labels.begin() + label_number, label_internal);
 				// TODO uncomment continue
 				//continue;
-			}else{
+			}/*else{
 				fprintf(stderr, "did not find node of proof tree in formula\n");
 				fprintf(stderr, "%s\n", std::string(node).append(" 0").insert(0,"\n").c_str() );
 				exit(EXIT_FAILURE);
-			}
+			}*/
 			
 
 		} else if(std::string(line.begin() + semicolon_pos + 2 , line.begin() + second_space_pos ) == "CHAIN")
 		{
-			std::string label = "";
+			std::vector<std::vector<literal>> label_internal;
 			std::size_t found = 0;
 			std::size_t last_found = 0;
-			std::string left_label;
-			std::string right_label;
+			std::vector<std::vector<literal>> left_label;
+			std::vector<std::vector<literal>> right_label;
 			//std::string resolvent_var;
 			int left_label_index;
 			int right_label_index;
@@ -696,9 +705,11 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 			left_label_index = std::stoi(std::string (node.begin(), node.begin() + found));
 			left_label = labels[left_label_index];
 			last_found = found + 1;
-			DEBUG("left label: %s\n", left_label.c_str());
+			//DEBUG("left label: %s\n", left_label.c_str());
+			//int cnt = 0;
 			while(true)
 			{
+				//printf("cnt: %d\n", cnt++);
 				if(node.at(found+1) == '=')
 				{
 					break;
@@ -721,19 +732,24 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 				}
 				right_label_index = std::stoi(std::string(node.begin() + last_found, node.begin() + found));
 				right_label = labels[right_label_index];
-				DEBUG( "right label: %s\n", right_label.c_str() );
+				//DEBUG( "right label: %s\n", right_label.c_str() );
 				last_found = found +1;
+
+				//printf("left_label: "); print_internal(left_label);
+				//printf("right_label: "); print_internal(right_label);
 
 				// do something with left and right label & resolvant
 				if(!var_in_formula(resolvent_var, f2))
 				{
 					// chain If resolvent is in not in f2, p(c) = p(c1) or p(c2)
-					left_label = disjunct_clauses(left_label, right_label);
-					DEBUG("disjunct res: %s\n", left_label.c_str());
+					left_label = disjunct_internal(left_label, right_label);
+					//DEBUG("disjunct res: %s\n", left_label.c_str());
+					//printf("disjunct_internal: "); print_internal(left_label);
 				}else{
 					// else p(c) = p(c1) ^ p(c2).
-					left_label = conjunct_clauses(left_label, right_label);
-					DEBUG("conjunct res: %s\n", left_label.c_str());
+					left_label = conjunct_internal(left_label, right_label);
+					//DEBUG("conjunct res: %s\n", left_label.c_str());
+					//printf("conjunct_internal: "); print_internal(left_label);
 				}
 
 			}
@@ -745,9 +761,12 @@ std::string calc_interpolant(std::string f1,std::string f2,std::string proof_tre
 			fprintf(stderr, "wrong proof tree node received");
 			exit(EXIT_FAILURE);
 		}
-						
     }
 	//printf("tree: \n %s\n", proof_tree.c_str());
+	/*for(auto& label : labels)
+	{
+		print_internal(label);
+	}*/
 	
 	return labels[label_number];
 }
@@ -759,6 +778,7 @@ int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& in
 	std::size_t last_found = 0;
 	int current_clause_index = 0;
 	std::vector<literal> current_clause;
+	
 	
 	str = std::regex_replace( str, std::regex(" \n"), "\n" );
 	str = std::regex_replace( str, std::regex("\n"), " \n" );
@@ -802,6 +822,15 @@ int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& in
 		}
 		
 		current_literal.l = std::stoi(var);
+
+		/*if(str == TRUE_STR)
+		{
+			current_literal.is_true = true;
+		}else if(str == FALSE_STR)
+		{
+			current_literal.is_false = true;
+		}*/
+
 
 		//printf("var: %s\n", var.c_str());
 		//current_literal.neg ? printf( "-%d, ", current_literal.l ) : printf( "%d, ", current_literal.l );
@@ -849,7 +878,7 @@ std::string internal_to_dimacs(std::vector<std::vector<literal>>& internal)
 	std::string dimacs = "";
 	for (auto &current_clause : internal)
 	{
-		std::sort (current_clause.begin(), current_clause.end(), internal_comperator);
+		std::sort (current_clause.begin(), current_clause.end(), internal_clause_comperator);
 		for (auto &current_literal : current_clause)
 		{
 			current_literal.neg ? dimacs.append( "-" + std::to_string(current_literal.l) + " " ) : dimacs.append( std::to_string(current_literal.l) + " " );
@@ -876,41 +905,175 @@ int state_substitution(int max_var_index, std::vector<std::vector<literal>>& int
 	return 0;
 }
 
+std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<literal>> internal)
+{
+	std::vector<std::vector<literal>> cleaned_internal;
+	std::vector<int> remove;
+	// sort by size, smallest first
+	std::sort (internal.begin(), internal.end(), internal_comperator);
+	// sort clauses, smallest literal first
+	for (auto &current_clause : internal)
+	{
+		std::sort (current_clause.begin(), current_clause.end(), internal_clause_comperator);
+	}
+
+	//printf("interpolant before: "); print_internal(internal);
+
+
+	for(std::vector<std::vector<literal>>::size_type i = 0; i < internal.size(); i++)
+	{
+		if(std::find(remove.begin(), remove.end(), i) != remove.end())
+		{
+			continue;
+		}else{
+			cleaned_internal.push_back(internal[i]);
+		}
+		for(std::vector<std::vector<literal>>::size_type j = i+1; j < internal.size(); j++)
+		{
+			bool is_equal_up_to_i_size = true;
+			//TODO check up to interal[i] literals
+			for(std::vector<literal>::size_type k = 0; k < internal[i].size(); k++)
+			{
+				if(internal[i][k] != internal[j][k])
+				{
+					is_equal_up_to_i_size = false;
+					break;
+				}
+			}
+			if(is_equal_up_to_i_size)
+			{
+				//add indedx to remove
+				remove.push_back(j);
+			}
+		}
+	}
+	//printf("interpolant after: "); print_internal(cleaned_internal);
+
+	return cleaned_internal;
+}
+
 std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right)
 {
+	std::vector<std::vector<literal>> return_internal;
+	std::vector<std::vector<literal>> true_internal;
+	std::vector<std::vector<literal>> false_internal;
+	formula_str_to_struct(TRUE_STR, true_internal);
+	formula_str_to_struct(FALSE_STR, false_internal);
 
-	for (auto &current_clause_right : right)
-	{  
-		for (auto &current_literal_right : current_clause_right)
-		{  
-			for (auto &current_clause_left : left)
+	if(left == true_internal || right == true_internal)
+	{
+		return true_internal;
+	}else if(left == false_internal)
+	{
+		return right;
+	}else if(right == false_internal)
+	{
+		return left;
+	}else if(left == right)
+	{
+		return left;
+	}
+
+	
+	for (auto &current_clause_left : left)
+	{
+		std::sort (current_clause_left.begin(), current_clause_left.end(), internal_clause_comperator);
+		for (auto &current_clause_right : right)
+		{
+			bool skip_clause = false;
+			std::vector<literal> copy_clause_left(current_clause_left);
+			std::sort (current_clause_right.begin(), current_clause_right.end(), internal_clause_comperator);
+			
+			if(current_clause_left == current_clause_right)
 			{
+				return_internal.push_back(copy_clause_left);
+				continue;
+			}
+
+			for (auto &current_literal_right : current_clause_right)
+			{  
 				bool not_already_in_clause = true;
-				for (auto &current_literal_left : current_clause_left)
+				for (auto &current_literal_left : copy_clause_left)
 				{
 					if(current_literal_left.l == current_literal_right.l && current_literal_left.neg == current_literal_right.neg)
 					{
 						not_already_in_clause = false;
 					}
+					if(current_literal_left.l == current_literal_right.l && current_literal_left.neg != current_literal_right.neg)
+					{
+						skip_clause = true;
+						break;
+					}
+				}
+				if(skip_clause)
+				{
+					break;
 				}
 				if(not_already_in_clause)
 				{
-					current_clause_left.push_back(current_literal_right);
+					copy_clause_left.push_back(current_literal_right);
 				}
 				
 			}
+			if(!skip_clause)
+			{
+				return_internal.push_back(copy_clause_left);
+			}
+			
 		}
 	}
-	return left;
+	// remove all true clauses
+	if(return_internal.empty())
+	{
+		
+		return_internal = true_internal;
+	}
+
+	return (return_internal);
 }
 
 std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right)
 {
+	std::vector<std::vector<literal>> return_internal(left);
+	std::vector<std::vector<literal>> true_internal;
+	std::vector<std::vector<literal>> false_internal;
+	formula_str_to_struct(TRUE_STR, true_internal);
+	formula_str_to_struct(FALSE_STR, false_internal);
+	
+
+	if(left == false_internal || right == false_internal)
+	{
+		return false_internal;
+	}else if(left == true_internal)
+	{
+		return right;
+	}else if(right == true_internal)
+	{
+		return left;
+	}else if(left == right)
+	{
+		return left;
+	}
+
 	for (auto &current_clause_right : right)
 	{
-		left.push_back(current_clause_right);
+		bool not_already_in_left = true;
+		for (auto &current_clause_left : left)
+		{
+			std::sort (current_clause_right.begin(), current_clause_right.end(), internal_clause_comperator);
+			std::sort (current_clause_left.begin(), current_clause_left.end(), internal_clause_comperator);
+
+			if(std::equal(current_clause_left.begin(), current_clause_left.end(), current_clause_right.begin() ))
+			{
+				not_already_in_left = false;
+			}
+		}
+		if(not_already_in_left) 
+		{
+			return_internal.push_back(current_clause_right);
+		}
 	}
-	return left;
+	return return_internal;
 }
 
 std::vector<std::vector<literal>> negate_internal(std::vector<std::vector<literal>> internal)
@@ -1028,6 +1191,7 @@ std::vector<std::vector<literal>> negate_internal(std::vector<std::vector<litera
 
 	return negated_internal;
 }
+
 
 int main( int argc, char* argv[] )
 {
@@ -1157,16 +1321,18 @@ int main( int argc, char* argv[] )
 				split_string_at_line(current_one_step_clauses, formula_str, f1, f2);
 				//printf("f1: %s\n\n", f1.c_str());
 				//printf("f2: %s\n", f2.c_str());
-
-				interpolant_str = calc_interpolant(f1, f2, proof_tree);
+				
+				interpolant_internal = calc_interpolant(f1, f2, proof_tree);
 				//printf("interpolant: %s\n", interpolant_str.c_str());
 				//printf("R: %s\n", r_str.c_str());
 
 				
-				formula_str_to_struct(interpolant_str, interpolant_internal);
+				//formula_str_to_struct(interpolant_str, interpolant_internal);
+
 				
 				// R' = interpolant, with var substitution from one state to zero state variables
 				state_substitution(max_var_index, interpolant_internal);
+				interpolant_internal = cleanup_internal(interpolant_internal);
 				//print_internal(interpolant_internal);
 				
 				
@@ -1178,7 +1344,7 @@ int main( int argc, char* argv[] )
 				//TODO DO THIS function
 				convergence_check_internal = negate_internal(convergence_check_internal);
 				convergence_check_internal = conjunct_internal(convergence_check_internal, interpolant_internal);
-				printf("interpolant: "); print_internal(interpolant_internal);
+				//printf("interpolant: "); print_internal(interpolant_internal);
 				//printf("r: "); print_internal(r_internal);
 				//printf("r clauses: %d, init: %d, step1: %d\n", r_internal.size(), clauses_by_k[0], clauses_by_k[1]);
 				//printf("convergence_check: "); print_internal(convergence_check_internal);
@@ -1188,13 +1354,15 @@ int main( int argc, char* argv[] )
 				is_sat = check_minisat_result(minisat_result);
 				if(!is_sat)
 				{
-					//TODO uncomment
+					//TODO change
+					//return 0;
 					found_solution(true);
 				}
 				
 
 				// R = R v R'
 				r_internal = disjunct_internal(r_internal, interpolant_internal);
+				r_internal = cleanup_internal(r_internal);
 				//printf("dimacs: %s\n", internal_to_dimacs(r_internal).c_str());
 				//r_str = disjunct_clauses(r_str, interpolant_str);
 				// if R ^ T ^ F == SAT  =>  break; i.e. k++
@@ -1239,4 +1407,5 @@ int main( int argc, char* argv[] )
     DEBUG("BMC took %li seconds\n", duration.count());
 
 	found_solution(true);
+
 }

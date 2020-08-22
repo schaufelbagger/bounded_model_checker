@@ -13,6 +13,7 @@
 #include <string>
 #include <algorithm>    // std::sort
 #include <regex>
+#include <ctime>
 //#include <boost/algorithm/string.hpp>
 
 //=== Type Definitions ===
@@ -47,6 +48,18 @@ struct literal
 {
   int l;
   bool neg;
+  //bool is_true = false;
+  //bool is_false = false;
+  bool operator==(const literal &other) const { // const-methode
+     if(l==other.l && neg == other.neg)
+        return true;
+     return false;
+  }
+  bool operator!=(const literal &other) const { // const-methode
+     if(l!=other.l || neg != other.neg)
+        return true;
+     return false;
+  }
 };
 
 typedef std::pair<int,std::string> aiger_dimacs_pair;
@@ -79,7 +92,13 @@ bool check_minisat_result(std::string result, std::string& minisat_cmd_response)
 
 //part 2
 std::string get_minisat_proof_tree(std::string& minisat_cmd_response);
-
+int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& internal);
 void print_internal(std::vector<std::vector<literal>>& internal);
+std::string internal_to_dimacs(std::vector<std::vector<literal>>& internal);
+int state_substitution(int max_var_index, std::vector<std::vector<literal>>& internal);
+std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right);
+std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right);
+std::vector<std::vector<literal>> negate_internal(std::vector<std::vector<literal>> internal);
+std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<literal>> internal);
 
 #endif
