@@ -476,7 +476,6 @@ bool var_in_formula(std::string var, std::string f)
 		var = var.substr(1);
 	}
 	var.append(" ");
-	f.append(" ");
 	f.insert(0,"\n");
 	std::size_t var_linebreak = f.find(std::string(var).insert(0,"\n"));
 	std::size_t var_space = f.find(std::string(var).insert(0," "));
@@ -739,12 +738,15 @@ std::vector<std::vector<literal>> calc_interpolant(std::string f1,std::string f2
 				//printf("right_label: "); print_internal(right_label);
 
 				// do something with left and right label & resolvant
+				//if(cnt >=123) exit(EXIT_FAILURE);
+				
 				if(!var_in_formula(resolvent_var, f2))
 				{
 					// chain If resolvent is in not in f2, p(c) = p(c1) or p(c2)
-					left_label = disjunct_internal(left_label, right_label);
+					left_label = disjunct_internal(left_label, right_label, true);
 					//DEBUG("disjunct res: %s\n", left_label.c_str());
 					//printf("disjunct_internal: "); print_internal(left_label);
+					
 				}else{
 					// else p(c) = p(c1) ^ p(c2).
 					left_label = conjunct_internal(left_label, right_label);
@@ -905,6 +907,71 @@ int state_substitution(int max_var_index, std::vector<std::vector<literal>>& int
 	return 0;
 }
 
+bool clause_in_internal(std::vector<std::vector<literal>>& internal, std::vector<literal> clause )
+{
+	bool in_internal = false;
+	//std::sort (internal.begin(), internal.end(), internal_comperator);
+	//std::sort (clause.begin(), clause.end(), internal_clause_comperator);
+	for (auto& current_clause : internal)
+	{
+		if(current_clause.size() > clause.size())
+		{
+			continue;
+		}
+
+		//std::sort (current_clause.begin(), current_clause.end(), internal_clause_comperator);
+
+		bool literals_equal = true;
+		for(std::vector<literal>::size_type k = 0; k < current_clause.size(); k++)
+		{
+			std::vector<literal>::iterator it = std::find(clause.begin(), clause.end(), current_clause[k]);
+			if(it == clause.end())
+			{
+				literals_equal = false;
+				break;
+			}
+		}
+
+		//if(std::equal(current_clause.begin(), current_clause.end(), clause.begin() ))
+		if(literals_equal)
+		{
+			in_internal = true;
+			break;
+		}
+	}
+	/*std::sort (clause.begin(), clause.end(), internal_clause_comperator);
+	for(std::vector<std::vector<literal>>::size_type i = 0; i < internal.size(); i++)
+	{
+		bool is_equal_up_to_i_size = true;
+		std::sort (internal[i].begin(), internal[i].end(), internal_clause_comperator);
+		if(internal[i].size() <= clause.size())
+		{
+			for(std::vector<literal>::size_type k = 0; k < internal[i].size(); k++)
+			{
+				if(internal[i][k] != clause[k])
+				{
+					is_equal_up_to_i_size = false;
+					break;
+				}
+			}
+		}else{
+			for(std::vector<literal>::size_type k = 0; k < clause.size(); k++)
+			{
+				if(internal[i][k] != clause[k])
+				{
+					is_equal_up_to_i_size = false;
+					break;
+				}
+			}
+		}
+		if(is_equal_up_to_i_size)
+		{
+			return true;
+		}
+	}*/
+	return in_internal;
+}
+
 std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<literal>> internal)
 {
 	std::vector<std::vector<literal>> cleaned_internal;
@@ -912,10 +979,10 @@ std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<liter
 	// sort by size, smallest first
 	std::sort (internal.begin(), internal.end(), internal_comperator);
 	// sort clauses, smallest literal first
-	for (auto &current_clause : internal)
+	/*for (auto &current_clause : internal)
 	{
 		std::sort (current_clause.begin(), current_clause.end(), internal_clause_comperator);
-	}
+	}*/
 
 	//printf("interpolant before: "); print_internal(internal);
 
@@ -930,7 +997,18 @@ std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<liter
 		}
 		for(std::vector<std::vector<literal>>::size_type j = i+1; j < internal.size(); j++)
 		{
-			bool is_equal_up_to_i_size = true;
+
+			bool literals_equal = true;
+			for(std::vector<literal>::size_type k = 0; k < internal[i].size(); k++)
+			{
+				std::vector<literal>::iterator it = std::find(internal[j].begin(), internal[j].end(), internal[i][k]);
+				if(it == internal[j].end())
+				{
+					literals_equal = false;
+					break;
+				}
+			}
+			/*bool is_equal_up_to_i_size = true;
 			//TODO check up to interal[i] literals
 			for(std::vector<literal>::size_type k = 0; k < internal[i].size(); k++)
 			{
@@ -939,8 +1017,8 @@ std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<liter
 					is_equal_up_to_i_size = false;
 					break;
 				}
-			}
-			if(is_equal_up_to_i_size)
+			}*/
+			if(literals_equal)
 			{
 				//add indedx to remove
 				remove.push_back(j);
@@ -952,7 +1030,7 @@ std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<liter
 	return cleaned_internal;
 }
 
-std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right)
+std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right, bool remove_duplicates)
 {
 	std::vector<std::vector<literal>> return_internal;
 	std::vector<std::vector<literal>> true_internal;
@@ -977,18 +1055,19 @@ std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<lite
 	
 	for (auto &current_clause_left : left)
 	{
-		std::sort (current_clause_left.begin(), current_clause_left.end(), internal_clause_comperator);
+		//std::sort (current_clause_left.begin(), current_clause_left.end(), internal_clause_comperator);
 		for (auto &current_clause_right : right)
 		{
 			bool skip_clause = false;
 			std::vector<literal> copy_clause_left(current_clause_left);
-			std::sort (current_clause_right.begin(), current_clause_right.end(), internal_clause_comperator);
+			//std::sort (current_clause_right.begin(), current_clause_right.end(), internal_clause_comperator);
 			
-			if(current_clause_left == current_clause_right)
+			if(current_clause_left == current_clause_right && !clause_in_internal(return_internal, copy_clause_left))
 			{
 				return_internal.push_back(copy_clause_left);
 				continue;
 			}
+			
 
 			for (auto &current_literal_right : current_clause_right)
 			{  
@@ -1011,11 +1090,23 @@ std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<lite
 				}
 				if(not_already_in_clause)
 				{
-					copy_clause_left.push_back(current_literal_right);
+					for(std::vector<literal>::size_type k = 0; k <= copy_clause_left.size(); k++)
+					{
+						if(k == copy_clause_left.size())
+						{
+							copy_clause_left.push_back(current_literal_right);
+							break;
+						}else if(current_literal_right.l < copy_clause_left[k].l)
+						{
+							copy_clause_left.insert(copy_clause_left.begin() + k, current_literal_right);
+							break;
+						}
+					}
+					
 				}
 				
 			}
-			if(!skip_clause)
+			if(!skip_clause && (!remove_duplicates || !clause_in_internal(return_internal, copy_clause_left) ))
 			{
 				return_internal.push_back(copy_clause_left);
 			}
@@ -1025,7 +1116,6 @@ std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<lite
 	// remove all true clauses
 	if(return_internal.empty())
 	{
-		
 		return_internal = true_internal;
 	}
 
@@ -1057,7 +1147,7 @@ std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<lite
 
 	for (auto &current_clause_right : right)
 	{
-		bool not_already_in_left = true;
+		/*bool not_already_in_left = true;
 		for (auto &current_clause_left : left)
 		{
 			std::sort (current_clause_right.begin(), current_clause_right.end(), internal_clause_comperator);
@@ -1067,8 +1157,8 @@ std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<lite
 			{
 				not_already_in_left = false;
 			}
-		}
-		if(not_already_in_left) 
+		}*/
+		if(!clause_in_internal(return_internal, current_clause_right)) 
 		{
 			return_internal.push_back(current_clause_right);
 		}
@@ -1242,7 +1332,7 @@ int main( int argc, char* argv[] )
 	if(preferences.interpolant)
 	{
 		// check with interpolat calculation
-		preferences.k = 2;//latches.size();	// set k to the maximum diameter 
+		preferences.k = 3;//latches.size();	// set k to the maximum diameter 
 	}
 	// check up to k steps
 	init_clauses = init_formula(init_formula_str, inputs, latches);
@@ -1361,8 +1451,11 @@ int main( int argc, char* argv[] )
 				
 
 				// R = R v R'
-				r_internal = disjunct_internal(r_internal, interpolant_internal);
+				//printf("disjunct begin\n");
+				r_internal = disjunct_internal(r_internal, interpolant_internal, true);
 				r_internal = cleanup_internal(r_internal);
+				//printf("disjunct end\n");
+
 				//printf("dimacs: %s\n", internal_to_dimacs(r_internal).c_str());
 				//r_str = disjunct_clauses(r_str, interpolant_str);
 				// if R ^ T ^ F == SAT  =>  break; i.e. k++

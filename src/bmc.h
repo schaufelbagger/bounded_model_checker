@@ -96,7 +96,7 @@ int formula_str_to_struct(std::string str, std::vector<std::vector<literal>>& in
 void print_internal(std::vector<std::vector<literal>>& internal);
 std::string internal_to_dimacs(std::vector<std::vector<literal>>& internal);
 int state_substitution(int max_var_index, std::vector<std::vector<literal>>& internal);
-std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right);
+std::vector<std::vector<literal>> disjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right, bool remove_duplicates);
 std::vector<std::vector<literal>> conjunct_internal(std::vector<std::vector<literal>> left, std::vector<std::vector<literal>> right);
 std::vector<std::vector<literal>> negate_internal(std::vector<std::vector<literal>> internal);
 std::vector<std::vector<literal>> cleanup_internal(std::vector<std::vector<literal>> internal);
