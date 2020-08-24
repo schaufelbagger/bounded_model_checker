@@ -46,7 +46,7 @@ minisat:
 test: 
 	bash tests/test.sh
 
-debug: DEBUG = -DENDEBUG
+debug: DEBUG = -g -DENDEBUG
 debug: all
 
 clean:
